@@ -1,0 +1,1235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GST Reconciliation</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0b0f1a;
+      --surface: #111827;
+      --surface2: #1a2236;
+      --border: #1e2d45;
+      --accent: #00e5a0;
+      --accent2: #0ea5e9;
+      --accent3: #f59e0b;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --matched: #00e5a0;
+      --unmatched: #64748b;
+      --danger: #f43f5e;
+    }
+
+    body {
+      font-family: 'Syne', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Background grid */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(0,229,160,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,229,160,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .wrapper {
+      position: relative;
+      z-index: 1;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 48px 24px 80px;
+    }
+
+    /* Header */
+    header {
+      margin-bottom: 56px;
+    }
+    .badge {
+      display: inline-block;
+      font-family: 'DM Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.15em;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      padding: 4px 12px;
+      border-radius: 2px;
+      margin-bottom: 16px;
+      text-transform: uppercase;
+    }
+    h1 {
+      font-size: clamp(28px, 5vw, 44px);
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+    }
+    h1 span {
+      color: var(--accent);
+    }
+    .subtitle {
+      margin-top: 12px;
+      font-family: 'DM Mono', monospace;
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 300;
+    }
+
+    /* Upload zone */
+    .upload-zone {
+      background: var(--surface);
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 56px 32px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      position: relative;
+      overflow: hidden;
+    }
+    .upload-zone::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at 50% 0%, rgba(0,229,160,0.06) 0%, transparent 70%);
+      pointer-events: none;
+    }
+    .upload-zone:hover, .upload-zone.drag-over {
+      border-color: var(--accent);
+      background: var(--surface2);
+    }
+    .upload-icon {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 20px;
+      background: rgba(0,229,160,0.1);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .upload-icon svg { width: 24px; height: 24px; stroke: var(--accent); }
+    .upload-zone h2 {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .upload-zone p {
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .upload-zone p strong { color: var(--accent2); }
+    #fileInput { display: none; }
+
+    /* File loaded state */
+    .file-loaded {
+      background: var(--surface2);
+      border: 2px solid var(--accent);
+      border-radius: 12px;
+      padding: 20px 28px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      display: none;
+    }
+    .file-loaded .file-icon {
+      width: 44px; height: 44px;
+      background: rgba(0,229,160,0.15);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .file-loaded .file-icon svg { width: 22px; height: 22px; stroke: var(--accent); }
+    .file-info { flex: 1; }
+    .file-info .fname {
+      font-weight: 700; font-size: 15px; margin-bottom: 2px;
+    }
+    .file-info .fmeta {
+      font-family: 'DM Mono', monospace;
+      font-size: 11px; color: var(--muted);
+    }
+    .btn-clear {
+      background: none; border: 1px solid var(--border);
+      color: var(--muted); border-radius: 6px;
+      padding: 6px 14px; font-family: 'Syne', sans-serif;
+      font-size: 12px; cursor: pointer; transition: all 0.2s;
+    }
+    .btn-clear:hover { border-color: var(--danger); color: var(--danger); }
+
+    /* Stats bar */
+    .stats-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin: 32px 0;
+      display: none;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 24px;
+      position: relative;
+      overflow: hidden;
+    }
+    .stat-card::after {
+      content: '';
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 2px;
+    }
+    .stat-card.s1::after { background: var(--accent); }
+    .stat-card.s2::after { background: var(--accent2); }
+    .stat-card.s3::after { background: var(--accent3); }
+    .stat-label {
+      font-family: 'DM Mono', monospace;
+      font-size: 11px; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.1em;
+      margin-bottom: 8px;
+    }
+    .stat-value {
+      font-size: 32px; font-weight: 800; line-height: 1;
+    }
+    .stat-card.s1 .stat-value { color: var(--accent); }
+    .stat-card.s2 .stat-value { color: var(--accent2); }
+    .stat-card.s3 .stat-value { color: var(--accent3); }
+
+    /* Process button */
+    .btn-process {
+      width: 100%;
+      padding: 18px;
+      background: var(--accent);
+      color: #0b0f1a;
+      border: none;
+      border-radius: 10px;
+      font-family: 'Syne', sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      letter-spacing: 0.02em;
+      display: none;
+      position: relative;
+      overflow: hidden;
+    }
+    .btn-process:hover { background: #00c98d; transform: translateY(-1px); box-shadow: 0 8px 32px rgba(0,229,160,0.3); }
+    .btn-process:active { transform: translateY(0); }
+    .btn-process:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    /* Results */
+    .results-section {
+      margin-top: 40px;
+      display: none;
+    }
+    .results-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+    .results-title {
+      font-size: 18px; font-weight: 700;
+    }
+    .btn-download {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--surface2);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-family: 'Syne', sans-serif;
+      font-size: 13px; font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn-download:hover { background: var(--accent); color: #0b0f1a; }
+    .btn-download svg { width: 16px; height: 16px; }
+
+    /* Tabs */
+    .tabs {
+      display: flex; gap: 4px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+    .tab {
+      padding: 10px 20px;
+      font-size: 13px; font-weight: 600;
+      color: var(--muted);
+      background: none; border: none;
+      cursor: pointer;
+      position: relative;
+      font-family: 'Syne', sans-serif;
+      transition: color 0.2s;
+    }
+    .tab::after {
+      content: '';
+      position: absolute;
+      bottom: -1px; left: 0; right: 0;
+      height: 2px;
+      background: var(--accent);
+      transform: scaleX(0);
+      transition: transform 0.2s;
+    }
+    .tab.active { color: var(--accent); }
+    .tab.active::after { transform: scaleX(1); }
+
+    /* Table */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .table-scroll { overflow-x: auto; max-height: 420px; overflow-y: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    thead th {
+      background: var(--surface2);
+      padding: 12px 16px;
+      text-align: left;
+      font-size: 11px;
+      font-family: 'DM Mono', monospace;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      text-transform: uppercase;
+      position: sticky; top: 0; z-index: 2;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tbody tr {
+      border-bottom: 1px solid rgba(30,45,69,0.5);
+      transition: background 0.15s;
+    }
+    tbody tr:hover { background: var(--surface2); }
+    tbody td {
+      padding: 11px 16px;
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .cell-matched {
+      color: var(--accent);
+      font-weight: 500;
+    }
+    .rc-tag {
+      display: inline-block;
+      background: rgba(0,229,160,0.15);
+      color: var(--accent);
+      border: 1px solid rgba(0,229,160,0.3);
+      border-radius: 3px;
+      padding: 1px 6px;
+      font-size: 10px;
+      font-weight: 700;
+      margin-left: 6px;
+      letter-spacing: 0.05em;
+      vertical-align: middle;
+    }
+
+    /* Log / status */
+    .log-area {
+      margin-top: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+      line-height: 1.8;
+      color: var(--muted);
+      display: none;
+    }
+    .log-area .log-ok { color: var(--accent); }
+    .log-area .log-warn { color: var(--accent3); }
+    .log-area .log-err { color: var(--danger); }
+
+    /* Spinner */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner {
+      display: inline-block;
+      width: 16px; height: 16px;
+      border: 2px solid rgba(11,15,26,0.3);
+      border-top-color: #0b0f1a;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      vertical-align: middle;
+      margin-right: 8px;
+    }
+
+    /* Fade-in */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-in { animation: fadeUp 0.4s ease forwards; }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: 48px;
+      color: var(--muted);
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+    }
+
+    /* Footer credit */
+    .footer-credit {
+      margin-top: 60px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+    .footer-credit span {
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+    }
+    .footer-credit a {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--accent2);
+      text-decoration: none;
+      padding: 4px 10px;
+      border: 1px solid rgba(14,165,233,0.3);
+      border-radius: 4px;
+      transition: all 0.2s;
+    }
+    .footer-credit a:hover {
+      background: rgba(14,165,233,0.1);
+      border-color: var(--accent2);
+      color: #fff;
+    }
+    .footer-credit a svg {
+      width: 14px;
+      height: 14px;
+      fill: currentColor;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+<div class="wrapper">
+
+  <header>
+    <div class="badge">GST Reconciliation Tool</div>
+    <h1>Tally & GSTR2B<br><span>Invoice Matcher</span></h1>
+    <p class="subtitle">// Upload Excel → Match Invoices → Download with Reconciliation Status</p>
+  </header>
+
+  <!-- Upload Zone -->
+  <div class="upload-zone" id="uploadZone">
+    <input type="file" id="fileInput" accept=".xlsx,.xls" />
+    <div class="upload-icon">
+      <svg fill="none" viewBox="0 0 24 24" stroke-width="1.5" xmlns="http://www.w3.org/2000/svg">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
+      </svg>
+    </div>
+    <h2>Drop your Excel file here</h2>
+    <p>Must contain sheets named <strong>Tally</strong> and <strong>GSTR2B</strong> with an <strong>Invoice Number</strong> column</p>
+    <p style="margin-top:8px;">Supports .xlsx / .xls</p>
+  </div>
+
+  <!-- File Loaded -->
+  <div class="file-loaded" id="fileLoaded">
+    <div class="file-icon">
+      <svg fill="none" viewBox="0 0 24 24" stroke-width="1.5" xmlns="http://www.w3.org/2000/svg">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
+      </svg>
+    </div>
+    <div class="file-info">
+      <div class="fname" id="fileName">—</div>
+      <div class="fmeta" id="fileMeta">—</div>
+    </div>
+    <button class="btn-clear" id="btnClear">✕ Clear</button>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-bar" id="statsBar">
+    <div class="stat-card s1">
+      <div class="stat-label">Matched Invoices</div>
+      <div class="stat-value" id="statMatched">0</div>
+    </div>
+    <div class="stat-card s2">
+      <div class="stat-label">Tally Records</div>
+      <div class="stat-value" id="statTally">0</div>
+    </div>
+    <div class="stat-card s3">
+      <div class="stat-label">GSTR2B Records</div>
+      <div class="stat-value" id="statGSTR">0</div>
+    </div>
+  </div>
+
+  <!-- Process Button -->
+  <button class="btn-process" id="btnProcess">
+    ⚡ Match & Add Reconciliation Status
+  </button>
+
+  <!-- Results -->
+  <div class="results-section" id="resultsSection">
+    <div class="results-header">
+      <div class="results-title">Reconciliation Preview</div>
+      <button class="btn-download" id="btnDownload">
+        <svg fill="none" viewBox="0 0 24 24" stroke-width="2" xmlns="http://www.w3.org/2000/svg">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+        </svg>
+        Download Excel
+      </button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="tally">Tally Sheet</button>
+      <button class="tab" data-tab="gstr">GSTR2B Sheet</button>
+    </div>
+
+    <div id="tabTally">
+      <div class="table-wrap"><div class="table-scroll"><table id="tallyTable"></table></div></div>
+    </div>
+    <div id="tabGstr" style="display:none;">
+      <div class="table-wrap"><div class="table-scroll"><table id="gstrTable"></table></div></div>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <div class="log-area" id="logArea"></div>
+
+  <!-- Footer Credit -->
+  <div class="footer-credit">
+    <span>// created by</span>
+    <a href="https://www.linkedin.com/in/kuriachan-sanjai-b7b043267?utm_source=share_via&utm_content=profile&utm_medium=member_ios" target="_blank" rel="noopener noreferrer">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+        <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
+      </svg>
+      Kuriachan Sanjai
+    </a>
+  </div>
+
+</div>
+
+<script>
+  // ─── State ──────────────────────────────────────────────────────────
+  let workbook = null;
+  let processedWB = null;
+  let originalFileName = '';
+
+  const uploadZone   = document.getElementById('uploadZone');
+  const fileInput    = document.getElementById('fileInput');
+  const fileLoaded   = document.getElementById('fileLoaded');
+  const fileName     = document.getElementById('fileName');
+  const fileMeta     = document.getElementById('fileMeta');
+  const btnClear     = document.getElementById('btnClear');
+  const statsBar     = document.getElementById('statsBar');
+  const btnProcess   = document.getElementById('btnProcess');
+  const resultsSection = document.getElementById('resultsSection');
+  const logArea      = document.getElementById('logArea');
+  const btnDownload  = document.getElementById('btnDownload');
+
+  // ─── Sheet Name Matchers ─────────────────────────────────────────────
+  const TALLY_ALIASES = ['tally','taly','purchase','purchase register','purchaseregister','purchase reg'];
+  const GSTR_ALIASES  = ['gstr2b','gstr 2b','2b'];
+  const normSheet     = s => s.trim().toLowerCase().replace(/\s+/g, ' ');
+  const isTallySheet  = s => TALLY_ALIASES.includes(normSheet(s));
+  const isGSTRSheet   = s => GSTR_ALIASES.includes(normSheet(s));
+
+  // ─── Invoice Column Matcher ──────────────────────────────────────────
+  // Normalise a column header: lowercase, remove spaces, remove dots
+  const normCol = s => String(s).toLowerCase().replace(/[\s.]+/g, '');
+  const INV_COL_ALIASES = [
+    'invoicenumber', 'invoiceno',
+    'voucherno', 'vouchernumber'
+  ];
+  // Returns the actual column key from a row object, or null
+  const findInvoiceCol = row => {
+    return Object.keys(row).find(k => INV_COL_ALIASES.includes(normCol(k))) || null;
+  };
+
+  // ─── GSTIN Column Matcher ────────────────────────────────────────────
+  const GSTIN_COL_ALIASES = ['gstinofsupplier', 'gstin-uin', 'gstin/uin', 'gstinuin', 'gstin', 'uin'];
+  const findGstinCol = row => {
+    return Object.keys(row).find(k => GSTIN_COL_ALIASES.includes(normCol(k))) || null;
+  };
+  const normalizeGstin = s => String(s || '').replace(/\s+/g, '').toUpperCase();
+
+  // ─── Upload Handlers ────────────────────────────────────────────────
+  uploadZone.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', e => handleFile(e.target.files[0]));
+  uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+  uploadZone.addEventListener('drop', e => {
+    e.preventDefault();
+    uploadZone.classList.remove('drag-over');
+    handleFile(e.dataTransfer.files[0]);
+  });
+
+  btnClear.addEventListener('click', resetAll);
+
+  function handleFile(file) {
+    if (!file) return;
+    if (!file.name.match(/\.(xlsx|xls)$/i)) {
+      showLog([{ type: 'err', msg: `❌ Invalid file type: ${file.name}. Please upload .xlsx or .xls` }]);
+      return;
+    }
+    originalFileName = file.name;
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        workbook = XLSX.read(e.target.result, { type: 'array', cellStyles: true });
+        validateAndShow(file);
+      } catch(err) {
+        showLog([{ type: 'err', msg: `❌ Could not parse Excel file: ${err.message}` }]);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function validateAndShow(file) {
+    const logs = [];
+    const sheets = workbook.SheetNames;
+
+    const hasTally = sheets.some(isTallySheet);
+    const hasGSTR  = sheets.some(isGSTRSheet);
+
+    if (!hasTally) logs.push({ type: 'err', msg: `❌ No Tally/Purchase sheet found. Found: ${sheets.join(', ')}` });
+    if (!hasGSTR)  logs.push({ type: 'err', msg: `❌ No GSTR2B/2B sheet found. Found: ${sheets.join(', ')}` });
+
+    if (!hasTally || !hasGSTR) { showLog(logs); return; }
+
+    const tallySheet = workbook.Sheets[sheets.find(isTallySheet)];
+    const gstrSheet  = workbook.Sheets[sheets.find(isGSTRSheet)];
+    const tallyData  = XLSX.utils.sheet_to_json(tallySheet, { defval: '' });
+    const gstrData   = XLSX.utils.sheet_to_json(gstrSheet, { defval: '' });
+
+    const tallyInvCol = tallyData.length > 0 ? findInvoiceCol(tallyData[0]) : null;
+    const gstrInvCol  = gstrData.length  > 0 ? findInvoiceCol(gstrData[0])  : null;
+
+    if (!tallyInvCol) logs.push({ type: 'warn', msg: `⚠️ No Invoice/Voucher Number column found in Tally sheet. Headers: ${tallyData.length ? Object.keys(tallyData[0]).join(', ') : 'empty sheet'}` });
+    if (!gstrInvCol)  logs.push({ type: 'warn', msg: `⚠️ No Invoice/Voucher Number column found in GSTR2B sheet. Headers: ${gstrData.length ? Object.keys(gstrData[0]).join(', ') : 'empty sheet'}` });
+
+    if (!tallyInvCol || !gstrInvCol) { showLog(logs); return; }
+
+    logs.push({ type: 'ok', msg: `✓ File validated — Tally column: "${tallyInvCol}" · GSTR2B column: "${gstrInvCol}" · ${tallyData.length} Tally records, ${gstrData.length} GSTR2B records` });
+    showLog(logs);
+
+    // Show UI
+    uploadZone.style.display = 'none';
+    fileLoaded.style.display = 'flex';
+    fileName.textContent = file.name;
+    fileMeta.textContent = `${(file.size / 1024).toFixed(1)} KB  ·  ${tallyData.length} Tally rows  ·  ${gstrData.length} GSTR2B rows`;
+
+    document.getElementById('statTally').textContent = tallyData.length;
+    document.getElementById('statGSTR').textContent  = gstrData.length;
+    statsBar.style.display = 'grid';
+    btnProcess.style.display = 'block';
+
+    // Reset results
+    resultsSection.style.display = 'none';
+    processedWB = null;
+  }
+
+  // ─── Process ────────────────────────────────────────────────────────
+  btnProcess.addEventListener('click', () => {
+    btnProcess.innerHTML = '<span class="spinner"></span> Processing...';
+    btnProcess.disabled = true;
+    setTimeout(processData, 50);
+  });
+
+  function processData() {
+    const logs = [];
+    const sheets   = workbook.SheetNames;
+    const tallyName = sheets.find(isTallySheet);
+    const gstrName  = sheets.find(isGSTRSheet);
+
+    const tallySheet = workbook.Sheets[tallyName];
+    const gstrSheet  = workbook.Sheets[gstrName];
+
+    const tallyData = XLSX.utils.sheet_to_json(tallySheet, { defval: '', raw: false });
+    const gstrData  = XLSX.utils.sheet_to_json(gstrSheet,  { defval: '', raw: false });
+
+    // Normalize invoice: uppercase, no spaces, treat //, \\, \, /, - all as -
+    // Then strip leading zeros so 0062, 062, 00062 all match 62
+    const normalize = str => {
+      let s = String(str || '').replace(/\s+/g, '').toUpperCase().replace(/\/\/|\\\\/g, '-').replace(/[\/\\]/g, '-');
+      // Strip leading zeros — handles: 0062→62, 00INV-001→INV-001, 000→0, 0→0
+      s = s.replace(/^0+(.+)$/, '$1');
+      // If result is empty (input was all zeros like "000"), return "0"
+      if (s === '') s = '0';
+      return s;
+    };
+
+    // Detect columns
+    const tallyInvCol   = tallyData.length > 0 ? findInvoiceCol(tallyData[0])  : 'Invoice Number';
+    const gstrInvCol    = gstrData.length  > 0 ? findInvoiceCol(gstrData[0])   : 'Invoice Number';
+    const tallyGstinCol = tallyData.length > 0 ? findGstinCol(tallyData[0])    : null;
+    const gstrGstinCol  = gstrData.length  > 0 ? findGstinCol(gstrData[0])     : null;
+
+    const getGstin = (row, col) => col ? normalizeGstin(row[col]) : '';
+
+    // ── Composite key: Invoice || GSTIN || TaxableValue
+    // Ensures two different suppliers with the same invoice number never share a key.
+    // If GSTIN is missing on either side the key is null → row will be Not Match.
+    const getTaxableVal = row => {
+      const field = TAX_FIELDS[0]; // Taxable Value field
+      // TAX_FIELDS not yet defined here — inline the lookup
+      const normK = s => String(s).toLowerCase().replace(/[\s.()\₹\/]+/g, '');
+      const taxPref = ['taxablevalue(₹)', 'taxablevalue'];
+      const taxAlias = ['purchases@18%'];
+      const col = Object.keys(row).find(k => taxPref.includes(normK(k))) ||
+                  Object.keys(row).find(k => taxAlias.includes(normK(k))) || null;
+      return col ? parseNum(row[col]) : 0;
+    };
+
+    // ── Tax field definitions: preferred checked first, then fallback aliases
+    const TAX_FIELDS = [
+      { name: 'Taxable Value',  preferred: ['taxablevalue(₹)', 'taxablevalue'],                        aliases: ['purchases@18%'] },
+      { name: 'Integrated Tax', preferred: ['integratedtax(₹)', 'integratedtax', 'igst'],              aliases: ['inputigst@9%'] },
+      { name: 'Central Tax',    preferred: ['centraltax(₹)', 'centraltax', 'cgst'],                    aliases: ['inputcgst@9%'] },
+      { name: 'State/UT Tax',   preferred: ['state-uttax(₹)', 'state/uttax(₹)', 'stateuttax(₹)', 'state-uttax', 'state/uttax', 'stateuttax', 'sgst'], aliases: ['inputsgst@9%'] },
+    ];
+
+    const normTaxCol = s => String(s).toLowerCase().replace(/[\s.()\₹\/]+/g, '');
+
+    const findTaxCol = (row, field) => {
+      const keys = Object.keys(row);
+      // Try preferred first
+      const pref = keys.find(k => field.preferred.includes(normTaxCol(k)));
+      if (pref) return pref;
+      // Fall back to aliases
+      return keys.find(k => field.aliases.includes(normTaxCol(k))) || null;
+    };
+
+    const parseNum = v => {
+      const n = parseFloat(String(v).replace(/[,\s₹]/g, ''));
+      return isNaN(n) ? 0 : n;
+    };
+
+    // Check tax fields for a pair of matched rows; returns true if all match within ₹1
+    const taxMatches = (tRow, gRow) => {
+      for (const field of TAX_FIELDS) {
+        const tCol = findTaxCol(tRow, field);
+        const gCol = findTaxCol(gRow, field);
+        const tVal = tCol ? parseNum(tRow[tCol]) : 0;
+        const gVal = gCol ? parseNum(gRow[gCol]) : 0;
+        if (Math.abs(tVal - gVal) > 1) return false;
+      }
+      return true;
+    };
+
+    // ── Strip exactly 1 leading or trailing alpha character from a normalized invoice
+    const numericCore = inv => {
+      if (/^\d+$/.test(inv)) return inv;
+      if (/^[A-Z]\d+$/.test(inv)) return inv.slice(1);
+      if (/^\d+[A-Z]$/.test(inv)) return inv.slice(0, -1);
+      return null;
+    };
+
+    // Build GSTR lookup structures
+    // gstrExact is now keyed by inv only for fast lookup; GSTIN+tax checked at match time
+    const gstrExact  = new Map(); // inv → array of { row, gstin, taxVal, idx }
+    const gstrByCore = new Map();
+
+    for (let gIdx = 0; gIdx < gstrData.length; gIdx++) {
+      const row   = gstrData[gIdx];
+      const inv   = normalize(String(row[gstrInvCol] || '').trim());
+      const gstin = getGstin(row, gstrGstinCol);
+      if (!inv) continue;
+      const taxVal = getTaxableVal(row);
+      if (!gstrExact.has(inv)) gstrExact.set(inv, []);
+      gstrExact.get(inv).push({ row, gstin, taxVal, idx: gIdx });
+      const core = numericCore(inv);
+      if (core) {
+        if (!gstrByCore.has(core)) gstrByCore.set(core, []);
+        gstrByCore.get(core).push({ inv, row, gstin, taxVal, idx: gIdx });
+      }
+    }
+
+    const tallyByCore = new Map();
+    for (let tIdx = 0; tIdx < tallyData.length; tIdx++) {
+      const row   = tallyData[tIdx];
+      const inv   = normalize(String(row[tallyInvCol] || '').trim());
+      const gstin = getGstin(row, tallyGstinCol);
+      if (!inv) continue;
+      const taxVal = getTaxableVal(row);
+      const core = numericCore(inv);
+      if (core) {
+        if (!tallyByCore.has(core)) tallyByCore.set(core, []);
+        tallyByCore.get(core).push({ inv, row, gstin, taxVal, idx: tIdx });
+      }
+    }
+
+    const rcTallyIndices = new Set();
+    const rcGstrIndices  = new Set();
+
+    // Per-row reason maps: index → reason string
+    const tallyReasons = new Map();
+    const gstrReasons  = new Map();
+
+    let exactCount    = 0;
+    let fuzzyCount    = 0;
+    let gstinFailCount = 0;
+    let taxFailCount  = 0;
+
+    for (let tIdx = 0; tIdx < tallyData.length; tIdx++) {
+      const tRow   = tallyData[tIdx];
+      const tInv   = normalize(String(tRow[tallyInvCol] || '').trim());
+      const tGstin = getGstin(tRow, tallyGstinCol);
+      const tTax   = getTaxableVal(tRow);
+      if (!tInv) continue;
+      if (rcTallyIndices.has(tIdx)) continue;
+
+      // ── STEP 1: Exact invoice match
+      if (gstrExact.has(tInv)) {
+        const gCandidates = gstrExact.get(tInv);
+        let step1Reason = '';
+        for (const { row: gRow, gstin: gGstin, idx: gIdx } of gCandidates) {
+          if (rcGstrIndices.has(gIdx)) continue;
+          if (!tGstin || !gGstin) { step1Reason = 'Invoice found in 2B but GSTIN missing on one side'; gstinFailCount++; continue; }
+          if (tGstin !== gGstin)  { step1Reason = 'Invoice found in 2B but GSTIN mismatch'; gstinFailCount++; continue; }
+          if (!taxMatches(tRow, gRow)) { step1Reason = 'Invoice & GSTIN match but Tax amount mismatch (>₹1 difference)'; taxFailCount++; continue; }
+          rcTallyIndices.add(tIdx);
+          rcGstrIndices.add(gIdx);
+          exactCount++;
+          step1Reason = '';
+          break;
+        }
+        if (step1Reason) tallyReasons.set(tIdx, step1Reason);
+        continue;
+      }
+
+      // ── STEP 2: Fuzzy match
+      const tCore = numericCore(tInv);
+      if (!tCore) continue;
+
+      const candidates = (gstrByCore.get(tCore) || []).filter(c => !rcGstrIndices.has(c.idx));
+      if (!candidates.length) continue;
+
+      // Filter by GSTIN — mandatory: skip candidates with no GSTIN
+      let gstinFiltered = tGstin
+        ? candidates.filter(c => c.gstin && c.gstin === tGstin)
+        : candidates.filter(c => !c.gstin);
+      if (!gstinFiltered.length && !tGstin) gstinFiltered = candidates.filter(c => c.gstin);
+
+      // Then filter by tax match
+      const taxFiltered = gstinFiltered.filter(c => taxMatches(tRow, c.row));
+
+      if (taxFiltered.length) {
+        const chosen = taxFiltered[0];
+        rcTallyIndices.add(tIdx);
+        rcGstrIndices.add(chosen.idx);
+        fuzzyCount++;
+      } else if (gstinFiltered.length) {
+        tallyReasons.set(tIdx, 'Invoice found in 2B but Tax amount mismatch (>₹1 difference)');
+        taxFailCount++;
+      } else if (candidates.length) {
+        tallyReasons.set(tIdx, 'Invoice found in 2B but GSTIN mismatch');
+        gstinFailCount++;
+      }
+    }
+
+    // Also catch: GSTR has no prefix/suffix but Tally does
+    for (let gIdx = 0; gIdx < gstrData.length; gIdx++) {
+      const gRow   = gstrData[gIdx];
+      const gInv   = normalize(String(gRow[gstrInvCol] || '').trim());
+      const gGstin = getGstin(gRow, gstrGstinCol);
+      if (!gInv || !gGstin || rcGstrIndices.has(gIdx)) continue;
+
+      const gCore = numericCore(gInv);
+      if (!gCore) continue;
+
+      const candidates = (tallyByCore.get(gCore) || []).filter(c => !rcTallyIndices.has(c.idx));
+      if (!candidates.length) continue;
+
+      let gstinFiltered = gGstin
+        ? candidates.filter(c => c.gstin && c.gstin === gGstin)
+        : candidates.filter(c => !c.gstin);
+      if (!gstinFiltered.length && !gGstin) gstinFiltered = candidates.filter(c => c.gstin);
+
+      const taxFiltered = gstinFiltered.filter(c => taxMatches(c.row, gRow));
+
+      if (taxFiltered.length) {
+        const chosen = taxFiltered[0];
+        rcTallyIndices.add(chosen.idx);
+        rcGstrIndices.add(gIdx);
+        fuzzyCount++;
+      } else if (gstinFiltered.length) {
+        gstrReasons.set(gIdx, 'Invoice found in Tally but Tax amount mismatch (>₹1 difference)');
+        taxFailCount++;
+      } else if (candidates.length) {
+        gstrReasons.set(gIdx, 'Invoice found in Tally but GSTIN mismatch');
+        gstinFailCount++;
+      }
+    }
+
+    // ── STEP 3: Separator-removal pass (only for still-unmatched invoices)
+    // Strip - and / from both sides, then re-attempt exact + GSTIN + tax match
+    const stripSep = inv => inv.replace(/[-\/]/g, '');
+
+    // Build a lookup of stripped GSTR invoices → original inv key (only unmatched ones)
+    const gstrStripped = new Map(); // strippedInv → [{ inv, row, gstin, taxVal, idx }]
+    for (let gIdx = 0; gIdx < gstrData.length; gIdx++) {
+      const row    = gstrData[gIdx];
+      const inv    = normalize(String(row[gstrInvCol] || '').trim());
+      const gstin  = getGstin(row, gstrGstinCol);
+      const taxVal = getTaxableVal(row);
+      if (!inv || !gstin || rcGstrIndices.has(gIdx)) continue;
+      const stripped = stripSep(inv);
+      if (!stripped) continue;
+      if (!gstrStripped.has(stripped)) gstrStripped.set(stripped, []);
+      gstrStripped.get(stripped).push({ inv, row, gstin, taxVal, idx: gIdx });
+    }
+
+    let sepCount = 0;
+
+    for (let tIdx = 0; tIdx < tallyData.length; tIdx++) {
+      const tRow   = tallyData[tIdx];
+      const tInv   = normalize(String(tRow[tallyInvCol] || '').trim());
+      const tGstin = getGstin(tRow, tallyGstinCol);
+      if (!tInv || !tGstin || rcTallyIndices.has(tIdx)) continue;
+
+      const tStripped = stripSep(tInv);
+      if (!tStripped) continue;
+
+      const candidates = (gstrStripped.get(tStripped) || []).filter(c => !rcGstrIndices.has(c.idx));
+      if (!candidates.length) continue;
+
+      // GSTIN filter — mandatory
+      let gstinFiltered = tGstin
+        ? candidates.filter(c => c.gstin && c.gstin === tGstin)
+        : candidates.filter(c => !c.gstin);
+      if (!gstinFiltered.length && !tGstin) gstinFiltered = candidates.filter(c => c.gstin);
+
+      // Tax filter
+      const taxFiltered = gstinFiltered.filter(c => taxMatches(tRow, c.row));
+
+      if (taxFiltered.length) {
+        const chosen = taxFiltered[0];
+        rcTallyIndices.add(tIdx);
+        rcGstrIndices.add(chosen.idx);
+        const pool = gstrStripped.get(tStripped);
+        const pidx = pool.indexOf(chosen);
+        if (pidx > -1) pool.splice(pidx, 1);
+        sepCount++;
+      } else if (gstinFiltered.length) {
+        tallyReasons.set(tIdx, 'Invoice found in 2B but Tax amount mismatch (>₹1 difference)');
+        taxFailCount++;
+      } else if (candidates.length) {
+        tallyReasons.set(tIdx, 'Invoice found in 2B but GSTIN mismatch');
+        gstinFailCount++;
+      }
+    }
+
+    // Also reverse: unmatched GSTR vs unmatched Tally (stripped both sides)
+    const tallyStripped = new Map();
+    for (let tIdx = 0; tIdx < tallyData.length; tIdx++) {
+      const row    = tallyData[tIdx];
+      const inv    = normalize(String(row[tallyInvCol] || '').trim());
+      const gstin  = getGstin(row, tallyGstinCol);
+      const taxVal = getTaxableVal(row);
+      if (!inv || !gstin || rcTallyIndices.has(tIdx)) continue;
+      const stripped = stripSep(inv);
+      if (!stripped) continue;
+      if (!tallyStripped.has(stripped)) tallyStripped.set(stripped, []);
+      tallyStripped.get(stripped).push({ inv, row, gstin, taxVal, idx: tIdx });
+    }
+
+    for (let gIdx = 0; gIdx < gstrData.length; gIdx++) {
+      const gRow   = gstrData[gIdx];
+      const gInv   = normalize(String(gRow[gstrInvCol] || '').trim());
+      const gGstin = getGstin(gRow, gstrGstinCol);
+      if (!gInv || !gGstin || rcGstrIndices.has(gIdx)) continue;
+
+      const gStripped = stripSep(gInv);
+      if (!gStripped) continue;
+
+      const candidates = (tallyStripped.get(gStripped) || []).filter(c => !rcTallyIndices.has(c.idx));
+      if (!candidates.length) continue;
+
+      let gstinFiltered = gGstin
+        ? candidates.filter(c => c.gstin && c.gstin === gGstin)
+        : candidates.filter(c => !c.gstin);
+      if (!gstinFiltered.length && !gGstin) gstinFiltered = candidates.filter(c => c.gstin);
+
+      const taxFiltered = gstinFiltered.filter(c => taxMatches(c.row, gRow));
+
+      if (taxFiltered.length) {
+        const chosen = taxFiltered[0];
+        rcTallyIndices.add(chosen.idx);
+        rcGstrIndices.add(gIdx);
+        const pool = tallyStripped.get(gStripped);
+        const pidx = pool.indexOf(chosen);
+        if (pidx > -1) pool.splice(pidx, 1);
+        sepCount++;
+      } else if (gstinFiltered.length) {
+        gstrReasons.set(gIdx, 'Invoice found in Tally but Tax amount mismatch (>₹1 difference)');
+        taxFailCount++;
+      } else if (candidates.length) {
+        gstrReasons.set(gIdx, 'Invoice found in Tally but GSTIN mismatch');
+        gstinFailCount++;
+      }
+    }
+
+    const totalRC = rcTallyIndices.size;
+    logs.push({ type: 'ok',  msg: `✓ ${exactCount} invoice(s) matched exactly (invoice + GSTIN + tax)` });
+    if (fuzzyCount > 0)
+      logs.push({ type: 'ok',  msg: `✓ ${fuzzyCount} additional invoice(s) matched via prefix/suffix fuzzy match` });
+    if (sepCount > 0)
+      logs.push({ type: 'ok',  msg: `✓ ${sepCount} additional invoice(s) matched via separator removal (- / stripped from both sides)` });
+    logs.push({ type: 'ok',  msg: `✓ ${totalRC} total invoice(s) marked as Match` });
+    if (gstinFailCount > 0)
+      logs.push({ type: 'warn', msg: `⚠️ ${gstinFailCount} invoice(s) matched by number but failed GSTIN check — marked Not Match` });
+    if (taxFailCount > 0)
+      logs.push({ type: 'warn', msg: `⚠️ ${taxFailCount} invoice(s) matched by number & GSTIN but failed tax comparison (>₹1 difference) — marked Not Match` });
+
+    // ── Helper: encode Excel column letter(s) from 0-based index
+    const colLetter = idx => {
+      let s = '';
+      idx++;
+      while (idx > 0) {
+        idx--;
+        s = String.fromCharCode(65 + (idx % 26)) + s;
+        idx = Math.floor(idx / 26);
+      }
+      return s;
+    };
+
+    // ── Helper: decode column index from cell address like "C5" → 2
+    const colIndex = addr => {
+      const col = addr.replace(/[0-9]/g, '');
+      let n = 0;
+      for (let i = 0; i < col.length; i++) n = n * 26 + col.charCodeAt(i) - 64;
+      return n - 1;
+    };
+
+    // ── Number format columns: Taxable Value, IGST, CGST, SGST
+    const NUM_FORMAT_CODE = '0.00';
+    const NUM_COL_PREFS = [
+      ['taxablevalue(₹)', 'taxablevalue', 'purchases@18%'],
+      ['integratedtax(₹)', 'integratedtax', 'igst', 'inputigst@9%'],
+      ['centraltax(₹)', 'centraltax', 'cgst', 'inputcgst@9%'],
+      ['state-uttax(₹)', 'state/uttax(₹)', 'stateuttax(₹)', 'state-uttax', 'state/uttax', 'stateuttax', 'sgst', 'inputsgst@9%'],
+    ];
+    const normNC = s => String(s).toLowerCase().replace(/[\s.()\₹\/]+/g, '');
+
+    // Find which column indices in a sheet correspond to numeric tax columns
+    const findNumColIndices = (sheet) => {
+      const ref = sheet['!ref'];
+      if (!ref) return new Set();
+      const range = XLSX.utils.decode_range(ref);
+      const headerRow = range.s.r;
+      const result = new Set();
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        const addr = XLSX.utils.encode_cell({ r: headerRow, c });
+        const cell = sheet[addr];
+        if (!cell) continue;
+        const hdr = normNC(String(cell.v || ''));
+        for (const prefs of NUM_COL_PREFS) {
+          if (prefs.includes(hdr)) { result.add(c); break; }
+        }
+      }
+      return result;
+    };
+
+    // ── Core: clone a sheet, append Reconciliation Status column, apply number formats
+    const buildOutputSheet = (srcSheet, data, rcIndices, reasonMap) => {
+      // Deep-clone the sheet so we don't mutate the original
+      const ws = {};
+      for (const key of Object.keys(srcSheet)) {
+        if (key === '!ref' || key === '!cols' || key === '!rows' || key === '!merges') continue;
+        const cell = srcSheet[key];
+        if (cell && typeof cell === 'object' && 'v' in cell) {
+          ws[key] = Object.assign({}, cell, cell.s ? { s: JSON.parse(JSON.stringify(cell.s)) } : {});
+        } else {
+          ws[key] = cell;
+        }
+      }
+
+      // Copy layout metadata
+      if (srcSheet['!cols'])   ws['!cols']   = JSON.parse(JSON.stringify(srcSheet['!cols']));
+      if (srcSheet['!rows'])   ws['!rows']   = JSON.parse(JSON.stringify(srcSheet['!rows']));
+      if (srcSheet['!merges']) ws['!merges'] = JSON.parse(JSON.stringify(srcSheet['!merges']));
+
+      const range = XLSX.utils.decode_range(srcSheet['!ref']);
+      const newColIdx = range.e.c + 1;
+      const newColLetter = colLetter(newColIdx);
+
+      // Add Reconciliation Status header (plain, no style)
+      const headerAddr = `${newColLetter}${range.s.r + 1}`;
+      ws[headerAddr] = { t: 's', v: 'Reconciliation Status' };
+
+      // Add Reconciliation Status values for each data row
+      // range.s.r is the header row, data rows start at range.s.r + 1
+      for (let i = 0; i < data.length; i++) {
+        const excelRow = range.s.r + 1 + i + 1; // +1 for header, +1 for 1-based
+        const addr = `${newColLetter}${excelRow}`;
+        const reason = rcIndices.has(i) ? 'Matched' : (reasonMap.get(i) || 'Invoice not found in other sheet');
+        ws[addr] = { t: 's', v: reason };
+      }
+
+      // Extend !ref to include the new column
+      ws['!ref'] = XLSX.utils.encode_range({
+        s: range.s,
+        e: { r: range.e.r, c: newColIdx }
+      });
+
+      // Extend !cols to add width for the new column
+      if (ws['!cols']) {
+        while (ws['!cols'].length < newColIdx) ws['!cols'].push({});
+        ws['!cols'].push({ wch: 52 }); // Reconciliation Status
+      }
+
+      // Apply number format (0.00) to tax/value columns
+      const numCols = findNumColIndices(srcSheet);
+      for (let r = range.s.r + 1; r <= range.e.r; r++) {
+        for (const c of numCols) {
+          const addr = XLSX.utils.encode_cell({ r, c });
+          const cell = ws[addr];
+          if (!cell) continue;
+          const raw = parseFloat(String(cell.v).replace(/[,\s₹]/g, ''));
+          if (!isNaN(raw)) {
+            ws[addr] = Object.assign({}, cell, { t: 'n', v: raw, z: NUM_FORMAT_CODE });
+          }
+        }
+      }
+
+      return ws;
+    };
+
+    // ── Build JSON data for preview tables (lightweight, index-based)
+    const processSheet = (data, rcIndices, reasonMap) =>
+      data.map((row, i) => ({
+        ...row,
+        'Reconciliation Status': rcIndices.has(i) ? 'Matched' : (reasonMap.get(i) || 'Invoice not found in other sheet'),
+      }));
+
+    const newTallyData = processSheet(tallyData, rcTallyIndices, tallyReasons);
+    const newGstrData  = processSheet(gstrData,  rcGstrIndices,  gstrReasons);
+
+    // ── Build output workbook using styled sheets
+    const newWB = XLSX.utils.book_new();
+    for (const sheetName of workbook.SheetNames) {
+      if (isTallySheet(sheetName)) {
+        const ws = buildOutputSheet(tallySheet, tallyData, rcTallyIndices, tallyReasons);
+        XLSX.utils.book_append_sheet(newWB, ws, sheetName);
+      } else if (isGSTRSheet(sheetName)) {
+        const ws = buildOutputSheet(gstrSheet, gstrData, rcGstrIndices, gstrReasons);
+        XLSX.utils.book_append_sheet(newWB, ws, sheetName);
+      } else {
+        XLSX.utils.book_append_sheet(newWB, workbook.Sheets[sheetName], sheetName);
+      }
+    }
+
+    processedWB = newWB;
+
+    // ── Stats
+    document.getElementById('statMatched').textContent = totalRC;
+    const tallyTotalCount = tallyData.filter(r => {
+      const inv = normalize(String(r[tallyInvCol]||'').trim());
+      return !!inv;
+    }).length;
+    const gstrTotalCount = gstrData.filter(r => {
+      const inv = normalize(String(r[gstrInvCol]||'').trim());
+      return !!inv;
+    }).length;
+    if (tallyTotalCount - rcTallyIndices.size > 0)
+      logs.push({ type: 'warn', msg: `⚠️ ${tallyTotalCount - rcTallyIndices.size} Tally invoice(s) had no match — marked Not Match` });
+    if (gstrTotalCount - rcGstrIndices.size > 0)
+      logs.push({ type: 'warn', msg: `⚠️ ${gstrTotalCount - rcGstrIndices.size} GSTR2B invoice(s) had no match — marked Not Match` });
+
+    showLog(logs);
+
+    renderTable('tallyTable', newTallyData, rcTallyIndices, tallyInvCol);
+    renderTable('gstrTable',  newGstrData,  rcGstrIndices,  gstrInvCol);
+
+    resultsSection.style.display = 'block';
+    resultsSection.classList.add('fade-in');
+
+    btnProcess.innerHTML = '⚡ Match & Add Reconciliation Status';
+    btnProcess.disabled = false;
+  }
+
+  // ─── Preview Tables ──────────────────────────────────────────────────
+  function renderTable(tableId, data, matched, invCol) {
+    const table = document.getElementById(tableId);
+    if (!data.length) { table.innerHTML = '<tr><td class="empty-state">No data</td></tr>'; return; }
+
+    const headers = Object.keys(data[0]);
+
+    let html = '<thead><tr>' + headers.map(h => `<th>${escHtml(h)}</th>`).join('') + '</tr></thead><tbody>';
+
+    const preview = data.slice(0, 200);
+    for (const row of preview) {
+      html += '<tr>';
+      for (const h of headers) {
+        const val = String(row[h] ?? '');
+        html += `<td>${escHtml(val)}</td>`;
+      }
+      html += '</tr>';
+    }
+    if (data.length > 200) html += `<tr><td colspan="${headers.length}" style="text-align:center;padding:12px;color:var(--muted);font-family:'DM Mono',monospace;font-size:11px;">... and ${data.length - 200} more rows (all included in download)</td></tr>`;
+    html += '</tbody>';
+    table.innerHTML = html;
+  }
+
+  function escHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // ─── Tabs ────────────────────────────────────────────────────────────
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById('tabTally').style.display = tab.dataset.tab === 'tally' ? 'block' : 'none';
+      document.getElementById('tabGstr').style.display  = tab.dataset.tab === 'gstr'  ? 'block' : 'none';
+    });
+  });
+
+  // ─── Download ────────────────────────────────────────────────────────
+  btnDownload.addEventListener('click', () => {
+    if (!processedWB) return;
+    const base = originalFileName.replace(/\.(xlsx|xls)$/i, '');
+    XLSX.writeFile(processedWB, `${base}_reconciled.xlsx`, { cellStyles: true });
+  });
+
+  // ─── Log ─────────────────────────────────────────────────────────────
+  function showLog(entries) {
+    logArea.style.display = 'block';
+    logArea.innerHTML = entries.map(e => {
+      const cls = e.type === 'ok' ? 'log-ok' : e.type === 'warn' ? 'log-warn' : 'log-err';
+      return `<div class="${cls}">${escHtml(e.msg)}</div>`;
+    }).join('');
+  }
+
+  // ─── Reset ───────────────────────────────────────────────────────────
+  function resetAll() {
+    workbook = null; processedWB = null; originalFileName = '';
+    fileInput.value = '';
+    uploadZone.style.display = '';
+    fileLoaded.style.display = 'none';
+    statsBar.style.display = 'none';
+    btnProcess.style.display = 'none';
+    resultsSection.style.display = 'none';
+    logArea.style.display = 'none';
+    document.getElementById('statMatched').textContent = '0';
+    document.getElementById('statTally').textContent = '0';
+    document.getElementById('statGSTR').textContent = '0';
+  }
+</script>
+</body>
+</html>
